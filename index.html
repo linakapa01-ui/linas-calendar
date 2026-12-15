@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4c227e">
+  <meta name="description" content="Linas Calendar — ραντεβού και παραγγελίες σε ένα μέρος.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Linas">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Linas Calendar</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,560;0,9..144,680;1,9..144,560&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="brand">
+        <span class="mark-logo" id="logo-mark" aria-hidden="true">L</span>
+        <div>
+          <p class="logo"><em>Linas</em></p>
+          <p class="logo-sub">Calendar</p>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="Ενότητες">
+        <button type="button" class="tab" data-action="nav" data-view="today">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3V21.5M2.5 12h2.2M19.3 12h2.2M5 5l1.6 1.6M17.4 17.4 19 19M19 5l-1.6 1.6M6.6 17.4 5 19"/></svg>
+          <span>Σήμερα</span>
+        </button>
+        <button type="button" class="tab" data-action="nav" data-view="calendar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3.5V7M16 3.5V7"/></svg>
+          <span>Ημερολόγιο</span>
+        </button>
+        <button type="button" class="tab" data-action="nav" data-view="orders">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8 12 4.2 20.5 8 12 11.8 3.5 8Z"/><path d="M3.5 8v8L12 19.8 20.5 16V8"/><path d="M12 11.8V19.8"/></svg>
+          <span>Παραγγελίες</span>
+          <em class="badge" id="order-badge" hidden>0</em>
+        </button>
+      </nav>
+      <p class="side-note">Μένουν σε αυτή τη συσκευή. Αντίγραφο από τις ρυθμίσεις, αν αλλάξεις κινητό.</p>
+    </aside>
+
+    <div class="main">
+      <header class="top">
+        <div class="top-title">
+          <p class="mobile-brand"><span class="mark-logo mark-logo-sm" id="logo-mobile" aria-hidden="true">L</span><span>Linas</span></p>
+          <p class="eyebrow" id="eyebrow"></p>
+          <div class="heading-row">
+            <button type="button" class="month-btn" id="prev-month" data-action="prev-month" hidden aria-label="Προηγούμενος μήνας">‹</button>
+            <h1 id="heading"></h1>
+            <button type="button" class="month-btn" id="next-month" data-action="next-month" hidden aria-label="Επόμενος μήνας">›</button>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button type="button" class="icon-btn" data-action="settings" aria-label="Ρυθμίσεις">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2.2"/><circle cx="16" cy="12" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
+          </button>
+          <button type="button" class="btn btn-primary" data-action="add">Νέο</button>
+        </div>
+      </header>
+      <div class="content">
+        <div id="banner" class="banner" hidden></div>
+        <section id="view-today" class="view" aria-label="Σήμερα"></section>
+        <section id="view-calendar" class="view" aria-label="Ημερολόγιο"></section>
+        <section id="view-orders" class="view" aria-label="Παραγγελίες"></section>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="sheet"></dialog>
+  <div id="toast" role="status"></div>
+  <input type="file" id="import-file" accept="application/json,.json" hidden>
+  <script src="app.js"></script>
+</body>
+</html>
