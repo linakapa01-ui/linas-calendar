@@ -403,7 +403,22 @@ h1 {
 .day .num { font-size: 14px; font-weight: 560; line-height: 28px; width: 28px; text-align: center; }
 .day.out { color: #b3a4c4; }
 .day.today .num { background: var(--violet); color: white; border-radius: 999px; }
+.day.holiday .num { color: #9a3412; background: #fde8d8; border-radius: 999px; }
+.day.today.holiday .num { background: #c2410c; color: white; }
+.day.out.holiday .num { opacity: 0.55; }
 .day.selected { background: white; box-shadow: 0 6px 16px rgba(76, 34, 126, 0.08); }
+.holiday-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fde8d8;
+  color: #9a3412;
+  font-weight: 600;
+}
+.holiday-mark { background: #c2410c; }
 .marks { display: flex; gap: 3px; height: 6px; align-items: center; }
 .mark {
   width: 6px;

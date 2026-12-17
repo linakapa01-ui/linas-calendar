@@ -1,4 +1,4 @@
-const CACHE = "linas-calendar-v5";
+const CACHE = "linas-calendar-v6";
 const ASSETS = [
   "./",
   "./index.html",

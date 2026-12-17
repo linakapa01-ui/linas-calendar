@@ -238,6 +238,57 @@ function addDays(date, days) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+const holidayYears = new Map();
+
+function orthodoxEaster(year) {
+  const a = year % 19;
+  const b = year % 4;
+  const c = year % 7;
+  const d = (19 * a + 15) % 30;
+  const e = (2 * b + 4 * c + 6 * d + 6) % 7;
+  const f = d + e;
+  const month = f <= 9 ? 3 : 4;
+  const day = f <= 9 ? f + 22 : f - 9;
+  return addDays(new Date(year, month - 1, day), 13);
+}
+
+function holidaysFor(year) {
+  if (holidayYears.has(year)) return holidayYears.get(year);
+  const easter = orthodoxEaster(year);
+  const map = new Map();
+  const add = (date, name) => {
+    const key = date instanceof Date ? iso(date) : date;
+    const prev = map.get(key);
+    map.set(key, prev ? `${prev} · ${name}` : name);
+  };
+  add(`${year}-01-01`, "Πρωτοχρονιά");
+  add(`${year}-01-06`, "Θεοφάνεια");
+  add(addDays(easter, -48), "Καθαρά Δευτέρα");
+  add(`${year}-03-25`, "25η Μαρτίου");
+  add(addDays(easter, -2), "Μεγάλη Παρασκευή");
+  add(easter, "Πάσχα");
+  add(addDays(easter, 1), "Δευτέρα του Πάσχα");
+  add(`${year}-05-01`, "Πρωτομαγιά");
+  add(addDays(easter, 50), "Αγίου Πνεύματος");
+  add(`${year}-08-15`, "Δεκαπενταύγουστος");
+  add(`${year}-10-28`, "28η Οκτωβρίου");
+  add(`${year}-12-25`, "Χριστούγεννα");
+  add(`${year}-12-26`, "Σύναξη της Θεοτόκου");
+  holidayYears.set(year, map);
+  return map;
+}
+
+function holidayOn(dateStr) {
+  if (!isISO(dateStr)) return "";
+  return holidaysFor(Number(dateStr.slice(0, 4))).get(dateStr) || "";
+}
+
+function holidayNote(dateStr) {
+  const name = holidayOn(dateStr);
+  if (!name) return "";
+  return `<p class="holiday-note"><i class="mark holiday-mark"></i><span>${esc(name)}</span></p>`;
+}
+
 function startOfMonth(date) {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }
@@ -486,8 +537,10 @@ function updateChrome() {
 }
 
 function todayHTML() {
+  const today = todayISO();
+  const note = holidayNote(today);
   if (!state.events.length) {
-    return `<section class="hero">
+    return `${note}<section class="hero">
       <h2>Το ημερολόγιό σου.</h2>
       <p>Pilates, γιατρός, άδειες και ό,τι άλλο κλείνεις. Οι παραγγελίες μένουν στο δικό τους tab.</p>
       <div class="hero-actions">
@@ -496,14 +549,14 @@ function todayHTML() {
     </section>`;
   }
 
-  const today = todayISO();
   const todays = eventsOn(today);
   const next = upcomingEvents();
 
   return `
     <section class="block" style="margin-top:0">
       <h2>Σήμερα</h2>
-      ${todays.length ? `<div class="stack">${todays.map((event) => eventButton(event)).join("")}</div>` : `<p class="empty">Τίποτα προγραμματισμένο για σήμερα.</p>`}
+      ${note}
+      ${todays.length ? `<div class="stack">${todays.map((event) => eventButton(event)).join("")}</div>` : `<p class="empty">${note ? "Κανένα ραντεβού σήμερα." : "Τίποτα προγραμματισμένο για σήμερα."}</p>`}
     </section>
     <section class="block">
       <h2>Επόμενα</h2>
@@ -533,9 +586,10 @@ function calendarHTML() {
   const grid = cells.map((date) => {
     const inMonth = fromISO(date).getMonth() === month;
     const events = eventsOn(date);
+    const holiday = holidayOn(date);
     const dots = events.slice(0, 3).map((event) => `<i class="mark" style="${catStyle(event.category)}"></i>`).join("");
-    const label = `${cap(longDate.format(fromISO(date)))}, ${events.length} ραντεβού`;
-    return `<button type="button" class="day${inMonth ? "" : " out"}${date === todayISO() ? " today" : ""}${date === selected ? " selected" : ""}" data-action="pick-day" data-date="${date}" aria-pressed="${date === selected}" aria-label="${esc(label)}">
+    const label = `${cap(longDate.format(fromISO(date)))}${holiday ? `, αργία: ${holiday}` : ""}, ${events.length} ραντεβού`;
+    return `<button type="button" class="day${inMonth ? "" : " out"}${holiday ? " holiday" : ""}${date === todayISO() ? " today" : ""}${date === selected ? " selected" : ""}" data-action="pick-day" data-date="${date}" aria-pressed="${date === selected}" aria-label="${esc(label)}">
       <span class="num">${fromISO(date).getDate()}</span>
       <span class="marks">${dots}</span>
     </button>`;
@@ -545,6 +599,7 @@ function calendarHTML() {
     <div class="dow">${WEEKDAYS.map((day) => `<span>${day}</span>`).join("")}</div>
     <div class="cal-grid">${grid}</div>
     <p class="legend">
+      <span><i class="mark holiday-mark"></i>Αργία</span>
       ${allCategories().map((item) => `<span><i class="mark" style="${catStyle(item.id)}"></i>${esc(item.label)}</span>`).join("")}
     </p>
     ${agendaHTML(selected)}`;
@@ -552,10 +607,11 @@ function calendarHTML() {
 
 function agendaHTML(dateStr) {
   const events = eventsOn(dateStr);
+  const note = holidayNote(dateStr);
   const jump = dateStr === todayISO() ? "" : `<button type="button" class="text-btn" data-action="jump-today">Σήμερα</button>`;
   const body = events.length
     ? `<div class="stack">${events.map(eventButton).join("")}</div>`
-    : `<p class="empty">Τίποτα αυτή την ημέρα.</p>`;
+    : (note ? "" : `<p class="empty">Τίποτα αυτή την ημέρα.</p>`);
   return `<section class="agenda">
     <div class="agenda-head">
       <h2>${esc(relDay(dateStr))}</h2>
@@ -564,6 +620,7 @@ function agendaHTML(dateStr) {
         <button type="button" class="text-btn" data-action="add-event" data-date="${dateStr}">Ραντεβού</button>
       </div>
     </div>
+    ${note}
     ${body}
   </section>`;
 }
