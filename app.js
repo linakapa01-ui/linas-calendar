@@ -692,9 +692,9 @@ function openOrderForm(existing, expectedDate) {
 }
 
 function openSettings() {
-  let install = `<p class="hint">Στο μενού του browser διάλεξε «Εγκατάσταση εφαρμογής» ή «Add to Home screen».</p>`;
-  if (isStandalone()) install = `<p class="hint">Είναι ήδη εγκατεστημένο σε αυτή τη συσκευή.</p>`;
-  else if (isiOS()) install = `<p class="hint">Στο Safari πάτα κοινοποίηση και μετά «Προσθήκη στην Αρχική οθόνη».</p>`;
+  let install = `<p class="hint">Άνοιξέ το μία φορά, μετά «Εγκατάσταση εφαρμογής» ή «Add to Home screen». Από την αρχική ανοίγει αμέσως, και χωρίς ίντερνετ.</p>`;
+  if (isStandalone()) install = `<p class="hint">Είναι ήδη στην αρχική. Ανοίγει από το κινητό, και χωρίς ίντερνετ.</p>`;
+  else if (isiOS()) install = `<p class="hint">Στο Safari πάτα κοινοποίηση και μετά «Προσθήκη στην Αρχική οθόνη». Μετά ανοίγει αμέσως, και χωρίς ίντερνετ.</p>`;
   else if (deferredPrompt) install = `<button type="button" class="btn btn-primary" data-action="install">Εγκατάσταση</button>`;
 
   openSheet(`<div class="panel">
@@ -1074,6 +1074,60 @@ function onChange(event) {
   event.target.value = "";
 }
 
+function showBanner(text, withInstall) {
+  const banner = document.getElementById("banner");
+  banner.hidden = false;
+  banner.replaceChildren(document.createTextNode(text));
+  if (!withInstall || !deferredPrompt) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-primary";
+  button.dataset.action = "install";
+  button.textContent = "Αποθήκευση στο κινητό";
+  banner.append(button);
+}
+
+async function offlineReady() {
+  const keys = await caches.keys();
+  for (const name of keys) {
+    const cache = await caches.open(name);
+    const files = await cache.keys();
+    if (files.some((item) => item.url.includes("index.html") || item.url.endsWith("/"))) return true;
+  }
+  return false;
+}
+
+async function preparePhone() {
+  if (location.protocol === "file:") {
+    showBanner("Άνοιξέ το από το link, όχι με διπλό κλικ στο αρχείο.");
+    return;
+  }
+  const secure = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  if (!secure || !("serviceWorker" in navigator)) {
+    showBanner("Αυτή η διεύθυνση δεν μένει στο κινητό. Άνοιξε το link που αρχίζει από https, στο Safari.");
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register("./sw.js");
+    await navigator.serviceWorker.ready;
+    if (!(await offlineReady())) {
+      showBanner("Κατεβαίνει στο κινητό. Περίμενε λίγα δευτερόλεπτα και άνοιξέ το ξανά.");
+      return;
+    }
+    if (isStandalone()) {
+      showBanner("Είναι μέσα στο κινητό. Από το εικονίδιο παίζει και χωρίς Wi‑Fi.");
+      return;
+    }
+    if (isiOS()) {
+      showBanner("Πάτα κοινοποίηση και «Προσθήκη στην Αρχική οθόνη». Μετά άνοιξε το εικονίδιο μία φορά, με το link ακόμα ανοιχτό. Από εκεί παίζει χωρίς Wi‑Fi.");
+      return;
+    }
+    showBanner("Αποθήκευσέ το στην αρχική. Μετά άνοιξε το εικονίδιο μία φορά, με το link ακόμα ανοιχτό. Από εκεί παίζει χωρίς Wi‑Fi.", true);
+  } catch {
+    showBanner("Δεν αποθηκεύτηκε. Άνοιξέ το στο Safari ή στο Chrome, όχι μέσα από μήνυμα.");
+  }
+}
+
 function init() {
   applyLook();
   document.body.addEventListener("click", onClick);
@@ -1087,15 +1141,9 @@ function init() {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredPrompt = event;
+    preparePhone();
   });
-  if (location.protocol === "file:") {
-    const banner = document.getElementById("banner");
-    banner.hidden = false;
-    banner.textContent = "Για εγκατάσταση στην αρχική οθόνη, άνοιξε το Linas Calendar από τον τοπικό server, όχι με διπλό κλικ στο αρχείο.";
-  }
-  if ("serviceWorker" in navigator && location.protocol !== "file:") {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
+  preparePhone();
   render();
 }
 

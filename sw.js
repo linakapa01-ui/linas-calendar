@@ -1,4 +1,4 @@
-const CACHE = "linas-calendar-v2";
+const CACHE = "linas-calendar-v4";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,23 +6,30 @@ const ASSETS = [
   "./app.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
-  "./icons/icon-512.png"
+  "./icons/icon-512.png",
+  "./fonts/fraunces.woff2",
+  "./fonts/fraunces-italic.woff2",
+  "./fonts/outfit.woff2"
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).catch(() => {})
-  );
+  event.waitUntil(caches.open(CACHE).then((cache) => Promise.all(ASSETS.map((url) => store(cache, url)))));
   self.skipWaiting();
 });
+
+async function store(cache, url) {
+  const res = await fetch(new Request(url, { cache: "reload" }));
+  if (!res.ok) throw new Error(url);
+  const headers = new Headers(res.headers);
+  await cache.put(url, new Response(await res.arrayBuffer(), { status: 200, headers }));
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -31,22 +38,26 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith((async () => {
-    try {
-      const res = await fetch(req);
-      if (res.ok) {
-        const cache = await caches.open(CACHE);
-        cache.put(req, res.clone());
-      }
-      return res;
-    } catch (error) {
-      const cached = await caches.match(req);
-      if (cached) return cached;
-      if (req.mode === "navigate") {
-        const home = await caches.match("./index.html");
-        if (home) return home;
-      }
-      throw error;
-    }
-  })());
+  event.respondWith(stale(event, req));
 });
+
+async function stale(event, req) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(req);
+  const network = fetch(req).then(async (res) => {
+    if (res && res.ok) {
+      const headers = new Headers(res.headers);
+      await cache.put(req, new Response(await res.clone().arrayBuffer(), { status: 200, headers }));
+    }
+    return res;
+  }).catch(() => null);
+  event.waitUntil(network.then(() => {}));
+  if (cached) return cached;
+  const fresh = await network;
+  if (fresh) return fresh;
+  if (req.mode === "navigate") {
+    const home = (await cache.match("./index.html")) || (await cache.match("./"));
+    if (home) return home;
+  }
+  return new Response("offline", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
