@@ -5,11 +5,12 @@ const DEFAULT_LOOK = { color: "#6a35a8", background: "#f4eff8", logo: "" };
 const BRAND_COLORS = ["#6a35a8", "#7c3aed", "#a14d78", "#9a3412", "#0f766e", "#1d4ed8", "#111827"];
 const PAPER_COLORS = ["#f4eff8", "#ffffff", "#f7f3ee", "#e7f0ea", "#1c1428"];
 
-const CATEGORIES = [
-  ["pilates", "Pilates"],
-  ["doctor", "Γιατρός"],
-  ["personal", "Προσωπικό"],
-  ["other", "Άλλο"]
+const BUILTIN = [
+  { id: "pilates", label: "Pilates", color: "#7040c8" },
+  { id: "doctor", label: "Γιατρός", color: "#a14d78" },
+  { id: "personal", label: "Προσωπικό", color: "#4d4a96" },
+  { id: "leave", label: "Άδεια", color: "#0f766e" },
+  { id: "other", label: "Άλλο", color: "#8d74a8" }
 ];
 
 const STATUS = {
@@ -38,12 +39,15 @@ const dayMonth = new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "shor
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "");
+    const categories = Array.isArray(raw.categories) ? raw.categories.map(cleanCategory).filter(Boolean) : [];
+    const known = categoryIds(categories);
     return {
-      events: Array.isArray(raw.events) ? raw.events.map(cleanEvent).filter(Boolean) : [],
+      categories,
+      events: Array.isArray(raw.events) ? raw.events.map((item) => cleanEvent(item, known)).filter(Boolean) : [],
       orders: Array.isArray(raw.orders) ? raw.orders.map(cleanOrder).filter(Boolean) : []
     };
   } catch {
-    return { events: [], orders: [] };
+    return { categories: [], events: [], orders: [] };
   }
 }
 
@@ -260,9 +264,38 @@ function isTime(value) {
   return /^\d{2}:\d{2}$/.test(value || "");
 }
 
-function cleanEvent(raw) {
+function cleanCategory(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const category = CATEGORIES.some(([id]) => id === raw.category) ? raw.category : "other";
+  const label = String(raw.label || "").trim().slice(0, 24);
+  const id = /^c_[a-z0-9]{6,16}$/.test(raw.id) ? raw.id : "";
+  if (!label || !id || BUILTIN.some((item) => item.id === id)) return null;
+  if (BUILTIN.some((item) => item.label.toLocaleLowerCase("el") === label.toLocaleLowerCase("el"))) return null;
+  return { id, label, color: safeHex(raw.color, "#8d74a8") };
+}
+
+function categoryIds(extra) {
+  const ids = new Set(BUILTIN.map((item) => item.id));
+  (extra || []).forEach((item) => ids.add(item.id));
+  return ids;
+}
+
+function allCategories() {
+  const extra = (state.categories || []).filter((item) => !BUILTIN.some((built) => built.id === item.id));
+  return BUILTIN.concat(extra);
+}
+
+function categoryById(id) {
+  return allCategories().find((item) => item.id === id) || BUILTIN[BUILTIN.length - 1];
+}
+
+function catStyle(id) {
+  return `--cat:${categoryById(id).color}`;
+}
+
+function cleanEvent(raw, known) {
+  if (!raw || typeof raw !== "object") return null;
+  const ids = known || categoryIds(state.categories);
+  const category = ids.has(raw.category) ? raw.category : "other";
   return {
     id: String(raw.id || uid()),
     title: String(raw.title || "Ραντεβού").slice(0, 120),
@@ -307,13 +340,20 @@ function safeUrl(raw) {
   return "";
 }
 
+function isRange(event) {
+  return event.repeat !== "weekly" && Boolean(event.until) && event.until > event.date;
+}
+
 function occursOn(event, dateStr) {
   if (!event || !isISO(dateStr)) return false;
   if ((event.exceptions || []).includes(dateStr)) return false;
-  if (event.repeat !== "weekly") return event.date === dateStr;
-  if (dateStr < event.date) return false;
-  if (event.until && dateStr > event.until) return false;
-  return fromISO(dateStr).getDay() === fromISO(event.date).getDay();
+  if (event.repeat === "weekly") {
+    if (dateStr < event.date) return false;
+    if (event.until && dateStr > event.until) return false;
+    return fromISO(dateStr).getDay() === fromISO(event.date).getDay();
+  }
+  if (event.until && event.until >= event.date) return dateStr >= event.date && dateStr <= event.until;
+  return event.date === dateStr;
 }
 
 function eventsOn(dateStr) {
@@ -326,9 +366,16 @@ function eventsOn(dateStr) {
 function upcomingEvents() {
   const start = addDays(fromISO(todayISO()), 1);
   const items = [];
-  for (let i = 0; i < 21; i += 1) {
+  const seen = new Set();
+  for (let i = 0; i < 45; i += 1) {
     const date = iso(addDays(start, i));
-    eventsOn(date).forEach((event) => items.push(event));
+    eventsOn(date).forEach((event) => {
+      if (isRange(event)) {
+        if (seen.has(event.id)) return;
+        seen.add(event.id);
+      }
+      items.push(event);
+    });
     if (items.length >= 6) break;
   }
   return items.slice(0, 6);
@@ -357,13 +404,14 @@ function prettyDate(dateStr) {
 }
 
 function categoryLabel(id) {
-  return CATEGORIES.find(([key]) => key === id)?.[1] || "Άλλο";
+  return categoryById(id).label;
 }
 
 function eventMeta(event) {
   const category = categoryLabel(event.category);
   const sameAsTitle = category.toLocaleLowerCase("el") === event.title.trim().toLocaleLowerCase("el");
-  return [event.place, event.repeat === "weekly" ? "κάθε εβδομάδα" : "", sameAsTitle ? "" : category]
+  const range = isRange(event) ? `έως ${prettyDate(event.until)}` : "";
+  return [event.place, event.repeat === "weekly" ? "κάθε εβδομάδα" : "", range, sameAsTitle ? "" : category]
     .filter(Boolean)
     .join(" · ");
 }
@@ -441,7 +489,7 @@ function todayHTML() {
   if (!state.events.length) {
     return `<section class="hero">
       <h2>Το ημερολόγιό σου.</h2>
-      <p>Pilates, γιατρός και ό,τι άλλο κλείνεις. Οι παραγγελίες μένουν στο δικό τους tab και δεν μπαίνουν στις μέρες.</p>
+      <p>Pilates, γιατρός, άδειες και ό,τι άλλο κλείνεις. Οι παραγγελίες μένουν στο δικό τους tab.</p>
       <div class="hero-actions">
         <button type="button" class="btn" data-action="add-event" data-date="${todayISO()}">Νέο ραντεβού</button>
       </div>
@@ -465,7 +513,7 @@ function todayHTML() {
 
 function eventButton(event, withDate) {
   const meta = [withDate ? relDay(event.occurrence) : "", eventMeta(event)].filter(Boolean).join(" · ");
-  return `<button type="button" class="event cat-${esc(event.category)}" data-action="open-event" data-id="${esc(event.id)}" data-date="${esc(event.occurrence || event.date)}">
+  return `<button type="button" class="event" style="${catStyle(event.category)}" data-action="open-event" data-id="${esc(event.id)}" data-date="${esc(event.occurrence || event.date)}">
     <span class="when">${esc(event.time || "Όλη μέρα")}</span>
     <span><strong>${esc(event.title)}</strong><small>${esc(meta)}</small></span>
   </button>`;
@@ -485,7 +533,7 @@ function calendarHTML() {
   const grid = cells.map((date) => {
     const inMonth = fromISO(date).getMonth() === month;
     const events = eventsOn(date);
-    const dots = events.slice(0, 3).map((event) => `<i class="mark cat-${esc(event.category)}"></i>`).join("");
+    const dots = events.slice(0, 3).map((event) => `<i class="mark" style="${catStyle(event.category)}"></i>`).join("");
     const label = `${cap(longDate.format(fromISO(date)))}, ${events.length} ραντεβού`;
     return `<button type="button" class="day${inMonth ? "" : " out"}${date === todayISO() ? " today" : ""}${date === selected ? " selected" : ""}" data-action="pick-day" data-date="${date}" aria-pressed="${date === selected}" aria-label="${esc(label)}">
       <span class="num">${fromISO(date).getDate()}</span>
@@ -497,9 +545,7 @@ function calendarHTML() {
     <div class="dow">${WEEKDAYS.map((day) => `<span>${day}</span>`).join("")}</div>
     <div class="cal-grid">${grid}</div>
     <p class="legend">
-      <span><i class="mark cat-pilates"></i>Pilates</span>
-      <span><i class="mark cat-doctor"></i>Γιατρός</span>
-      <span><i class="mark cat-personal"></i>Προσωπικό</span>
+      ${allCategories().map((item) => `<span><i class="mark" style="${catStyle(item.id)}"></i>${esc(item.label)}</span>`).join("")}
     </p>
     ${agendaHTML(selected)}`;
 }
@@ -611,10 +657,11 @@ function openEventForm(existing, occurrence) {
   const event = existing || null;
   const date = occurrence || event?.date || selected || todayISO();
   const weekly = event?.repeat === "weekly";
-  const radios = CATEGORIES.map(([id, label]) => `
+  const ranged = event ? isRange(event) : false;
+  const radios = allCategories().map((item) => `
     <label class="pill">
-      <input type="radio" name="category" value="${id}" ${(event?.category || "pilates") === id ? "checked" : ""}>
-      <span>${label}</span>
+      <input type="radio" name="category" value="${esc(item.id)}" ${(event?.category || "pilates") === item.id ? "checked" : ""}>
+      <span>${esc(item.label)}</span>
     </label>`).join("");
   openSheet(`<form class="panel" data-form="event">
     <button type="button" class="close" data-action="close" aria-label="Κλείσιμο">×</button>
@@ -623,28 +670,30 @@ function openEventForm(existing, occurrence) {
     <div class="fields">
       <input type="hidden" name="id" value="${esc(event?.id || "")}">
       <input type="hidden" name="occurrence" value="${esc(date)}">
-      <label>Τίτλος<input name="title" required maxlength="120" value="${esc(event?.title || "")}" placeholder="Pilates, δερματολόγος…"></label>
+      <label>Τίτλος<input name="title" required maxlength="120" value="${esc(event?.title || "")}" placeholder="Pilates, άδεια, δερματολόγος…"></label>
       <div class="grid2">
         <label>Ημέρα<input type="date" name="date" required value="${esc(event?.date || date)}"></label>
         <label>Ώρα<input type="time" name="time" value="${esc(event?.time || "")}"></label>
       </div>
-      <div>
+      <div class="category-field">
+        <p class="field-label">Κατηγορία</p>
         <div class="choice">${radios}</div>
       </div>
       <label>Μέρος<input name="place" maxlength="160" value="${esc(event?.place || "")}" placeholder="Στούντιο, ιατρείο…"></label>
       <label>Σημείωση<textarea name="notes" maxlength="1000">${esc(event?.notes || "")}</textarea></label>
       <label class="check"><input type="checkbox" name="repeat" ${weekly ? "checked" : ""}> Κάθε εβδομάδα</label>
-      <label class="until-field">Μέχρι, προαιρετικό<input type="date" name="until" value="${esc(event?.until || "")}"></label>
+      <label class="until-field">Μέχρι, προαιρετικό<input type="date" name="until" value="${esc(weekly ? event?.until || "" : "")}"></label>
+      <label class="range-field">Έως<input type="date" name="rangeUntil" value="${esc(ranged ? event.until : "")}"></label>
     </div>
     <div class="form-actions">
       ${event ? `<button type="button" class="btn btn-danger" data-action="ask-delete-event">Διαγραφή</button>` : ""}
       <button type="submit" class="btn btn-primary">Αποθήκευση</button>
     </div>
     <div class="confirm" id="confirm-box" hidden>
-      <p>${weekly ? "Να φύγει μόνο από αυτή την ημέρα ή από όλες τις εβδομάδες;" : "Να διαγραφεί αυτό το ραντεβού;"}</p>
+      <p>${weekly || ranged ? "Να φύγει μόνο από αυτή την ημέρα ή από όλες;" : "Να διαγραφεί αυτό το ραντεβού;"}</p>
       <div class="confirm-actions">
-        ${weekly ? `<button type="button" class="btn" data-action="skip-event" data-id="${esc(event.id)}" data-date="${esc(date)}">Μόνο αυτή</button>` : ""}
-        <button type="button" class="btn btn-danger" data-action="delete-series" data-id="${esc(event?.id || "")}">${weekly ? "Όλες" : "Διαγραφή"}</button>
+        ${weekly || ranged ? `<button type="button" class="btn" data-action="skip-event" data-id="${esc(event.id)}" data-date="${esc(date)}">Μόνο αυτή</button>` : ""}
+        <button type="button" class="btn btn-danger" data-action="delete-series" data-id="${esc(event?.id || "")}">${weekly || ranged ? "Όλες" : "Διαγραφή"}</button>
       </div>
     </div>
   </form>`);
@@ -717,6 +766,7 @@ function openSettings() {
       <div class="swatches">${PAPER_COLORS.map((hex) => swatch("swatch-paper", hex, look.background)).join("")}</div>
       <label class="color-field">Δικό σου<input type="color" data-look="background" value="${esc(look.background)}"></label>
       <button type="button" class="btn" data-action="reset-colors">Αρχικά μωβ</button>
+      ${categorySettings()}
     </div>
     <p class="hint">Τα ραντεβού και οι παραγγελίες μένουν μόνο σε αυτόν τον browser. Πάρε αντίγραφο πριν αλλάξεις κινητό ή καθαρίσεις τα δεδομένα.</p>
     <div class="settings-actions">
@@ -728,12 +778,31 @@ function openSettings() {
   paintLogo();
 }
 
+function categorySettings() {
+  const rows = (state.categories || []).map((item) => `
+    <li class="cat-row">
+      <i class="mark" style="${catStyle(item.id)}"></i>
+      <span>${esc(item.label)}</span>
+      <button type="button" class="btn" data-action="delete-category" data-id="${esc(item.id)}">Αφαίρεση</button>
+    </li>`).join("");
+  return `
+    <h3>Κατηγορίες</h3>
+    <p class="hint">Pilates, γιατρός, προσωπικό, άδεια και άλλο υπάρχουν πάντα. Εδώ προσθέτεις ό,τι άλλο θέλεις.</p>
+    ${rows ? `<ul class="cat-list">${rows}</ul>` : ""}
+    <div class="cat-add">
+      <input id="new-cat" maxlength="24" placeholder="Νέα κατηγορία">
+      <input id="new-cat-color" type="color" value="#c4923a" aria-label="Χρώμα κατηγορίας">
+      <button type="button" class="btn" data-action="add-category">Προσθήκη</button>
+    </div>`;
+}
+
 function swatch(action, hex, current) {
   return `<button type="button" class="swatch${hex.toLowerCase() === current.toLowerCase() ? " is-on" : ""}" style="background:${hex}" data-action="${action}" data-color="${hex}" aria-label="${hex}"></button>`;
 }
 
 function saveEvent(fd) {
   const repeat = fd.get("repeat") ? "weekly" : "none";
+  const rangeUntil = repeat === "none" && fd.get("category") === "leave" ? fd.get("rangeUntil") : "";
   const data = cleanEvent({
     id: fd.get("id") || uid(),
     title: fd.get("title"),
@@ -743,15 +812,15 @@ function saveEvent(fd) {
     place: fd.get("place"),
     notes: fd.get("notes"),
     repeat,
-    until: repeat === "weekly" ? fd.get("until") : ""
+    until: repeat === "weekly" ? fd.get("until") : rangeUntil
   });
   if (!data || !String(fd.get("title") || "").trim()) return;
-  if (data.repeat === "weekly" && data.until && data.until < data.date) {
+  if (data.until && data.until < data.date) {
     toast("Το «μέχρι» είναι πριν την πρώτη ημέρα");
     return;
   }
   const index = state.events.findIndex((event) => event.id === data.id);
-  if (index >= 0 && data.repeat === "weekly") {
+  if (index >= 0 && (data.repeat === "weekly" || isRange(data))) {
     data.exceptions = (state.events[index].exceptions || []).filter((day) => {
       if (day < data.date) return false;
       if (data.until && day > data.until) return false;
@@ -810,13 +879,48 @@ function findOrder(id) {
   return state.orders.find((order) => order.id === id) || null;
 }
 
+function addCategory() {
+  const input = document.getElementById("new-cat");
+  const color = document.getElementById("new-cat-color");
+  const label = String(input && input.value || "").trim().slice(0, 24);
+  if (!label) {
+    toast("Γράψε όνομα κατηγορίας");
+    return;
+  }
+  const taken = allCategories().some((item) => item.label.toLocaleLowerCase("el") === label.toLocaleLowerCase("el"));
+  if (taken) {
+    toast("Υπάρχει ήδη");
+    return;
+  }
+  state.categories.push({
+    id: `c_${Math.random().toString(16).slice(2, 10)}`,
+    label,
+    color: safeHex(color && color.value, "#8d74a8")
+  });
+  commit();
+  openSettings();
+  toast("Η κατηγορία μπήκε");
+}
+
+function deleteCategory(id) {
+  const item = (state.categories || []).find((entry) => entry.id === id);
+  if (!item) return;
+  state.categories = state.categories.filter((entry) => entry.id !== id);
+  state.events.forEach((event) => {
+    if (event.category === id) event.category = "other";
+  });
+  commit();
+  openSettings();
+}
+
 function skipEvent(id, date) {
   const event = findEvent(id);
   if (!event) return;
-  if (event.repeat !== "weekly") {
-    state.events = state.events.filter((item) => item.id !== id);
-  } else if (isISO(date)) {
+  const ranged = isRange(event);
+  if ((event.repeat === "weekly" || ranged) && isISO(date)) {
     event.exceptions = Array.from(new Set([...(event.exceptions || []), date]));
+  } else {
+    state.events = state.events.filter((item) => item.id !== id);
   }
   closeSheet();
   commit();
@@ -912,7 +1016,8 @@ function exportData() {
     app: "Linas Calendar",
     exportedAt: new Date().toISOString(),
     events: state.events,
-    orders: state.orders
+    orders: state.orders,
+    categories: state.categories
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -934,13 +1039,16 @@ function onImportFile(event) {
   reader.onload = () => {
     try {
       const raw = JSON.parse(String(reader.result || ""));
-      const events = Array.isArray(raw.events) ? raw.events.map(cleanEvent).filter(Boolean) : null;
+      const categories = Array.isArray(raw.categories) ? raw.categories.map(cleanCategory).filter(Boolean) : [];
+      const known = categoryIds(categories);
+      const events = Array.isArray(raw.events) ? raw.events.map((item) => cleanEvent(item, known)).filter(Boolean) : null;
       const orders = Array.isArray(raw.orders) ? raw.orders.map(cleanOrder).filter(Boolean) : null;
       if (!events || !orders) {
         toast("Το αρχείο δεν είναι αντίγραφο του Linas");
         return;
       }
       if (!window.confirm("Να αντικατασταθούν τα σημερινά δεδομένα από το αρχείο;")) return;
+      state.categories = categories;
       state.events = events;
       state.orders = orders;
       closeSheet();
@@ -997,6 +1105,8 @@ function onClick(event) {
   if (action === "swatch-color") return setLook({ color: el.dataset.color });
   if (action === "swatch-paper") return setLook({ background: el.dataset.color });
   if (action === "reset-colors") return setLook({ color: DEFAULT_LOOK.color, background: DEFAULT_LOOK.background });
+  if (action === "add-category") return addCategory();
+  if (action === "delete-category") return deleteCategory(el.dataset.id);
   if (action === "prev-month") {
     cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1);
     render();

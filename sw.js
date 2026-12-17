@@ -1,4 +1,4 @@
-const CACHE = "linas-calendar-v4";
+const CACHE = "linas-calendar-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -37,6 +37,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith("/sw.js")) return;
 
   event.respondWith(stale(event, req));
 });
